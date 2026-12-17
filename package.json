@@ -1,0 +1,97 @@
+{
+  "name": "coid-ai",
+  "productName": "COID AI",
+  "version": "0.1.0",
+  "description": "A private AI assistant that runs on your own computer, with no usage limits.",
+  "private": true,
+  "type": "module",
+  "main": "out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "web": "node dev/bridge.mjs",
+    "web:mock": "node dev/bridge.mjs --mock",
+    "test": "node --test \"tests/*.test.mjs\"",
+    "dist": "electron-vite build && electron-builder --publish never",
+    "dist:win": "electron-vite build && electron-builder --win --publish never -c.electronDist=node_modules/electron/dist"
+  },
+  "devDependencies": {
+    "@fontsource-variable/figtree": "^5.3.1",
+    "@fontsource-variable/instrument-sans": "^5.3.1",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@vitejs/plugin-react": "^6.3.1",
+    "dompurify": "^3.5.1",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "lucide-react": "^1.90.0",
+    "marked": "^18.4.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "simple-icons": "^16.40.0",
+    "vite": "^8.4.2"
+  },
+  "dependencies": {
+    "@babel/parser": "^7.29.19",
+    "@modelcontextprotocol/sdk": "^1.32.2"
+  },
+  "author": {
+    "name": "COID",
+    "email": "support@coidcompany.com"
+  },
+  "homepage": "https://coidcompany.com",
+  "build": {
+    "appId": "com.coidcompany.coidai",
+    "productName": "COID AI",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "out/**",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "deleteAppDataOnUninstall": true,
+      "include": "build/installer.nsh",
+      "artifactName": "COID-AI-Setup-${version}.${ext}"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "category": "public.app-category.productivity",
+      "identity": "-",
+      "artifactName": "COID-AI-${version}-${arch}.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Utility",
+      "artifactName": "COID-AI-${version}-${arch}.${ext}"
+    },
+    "deb": {
+      "afterRemove": "build/linux-after-remove.sh"
+    }
+  }
+}
