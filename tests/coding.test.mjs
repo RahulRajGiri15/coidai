@@ -49,7 +49,8 @@ test("folder: nothing outside it can be read, written or deleted", async () => {
   const { base, dir, clean } = await project();
   const ws = await openWorkspace(dir);
   const outside = path.join(base, "secret.txt");
-  for (const bad of ["../secret.txt", "src/../../secret.txt", outside, "..\\secret.txt", "C:/Windows/win.ini", ".git/config", ".GIT/config", ".Git/hooks/pre-commit", ".git./config", "sub/.git /x", "GIT~1/config", ""]) {
+  // A full path is refused where it names a disk (Windows); elsewhere its leading "/" is read as the project folder, which the next check covers.
+  for (const bad of ["../secret.txt", "src/../../secret.txt", ...(process.platform === "win32" ? [outside] : []), "..\\secret.txt", "C:/Windows/win.ini", ".git/config", ".GIT/config", ".Git/hooks/pre-commit", ".git./config", "sub/.git /x", "GIT~1/config", ""]) {
     await assert.rejects(ws.readText(bad), WorkspaceError, `read ${bad}`);
     await assert.rejects(ws.write(bad, "x"), WorkspaceError, `write ${bad}`);
     await assert.rejects(ws.remove(bad), WorkspaceError, `delete ${bad}`);

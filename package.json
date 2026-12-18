@@ -39,7 +39,7 @@
     "name": "COID",
     "email": "support@coidcompany.com"
   },
-  "homepage": "https://coidcompany.com",
+  "homepage": "https://coidai.coidcompany.com/desktop",
   "build": {
     "appId": "com.coidcompany.coidai",
     "productName": "COID AI",
