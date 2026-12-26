@@ -9,7 +9,7 @@ import { createCodingSession } from "./coding/session.mjs";
 import { MODELS, MIN_RAM_GB, MIN_RAM_LABEL_GB, findModel, modelUrl, recommendModel, describeFit, placement } from "./catalog.mjs";
 import { detectHardware, freeDiskGb } from "./hardware.mjs";
 import { downloadFile } from "./download.mjs";
-import { createRunner } from "./runner.mjs";
+import { createRunner, cardNote, usesCuda } from "./runner.mjs";
 import { createChatStore, titleFrom } from "./chats.mjs";
 import { streamChat } from "./stream.mjs";
 import { createWeb, runWebTool, WEB_TOOLS } from "./web.mjs";
@@ -105,7 +105,17 @@ export async function createCore({ dataDir, fetchImpl = fetch, hardware: givenHa
   const settingsFile = path.join(dataDir, "settings.json");
   await mkdir(dataDir, { recursive: true });
 
-  const hardware = givenHardware || (await detectHardware({ dataDir }));
+  const hardware = { ...(givenHardware || (await detectHardware({ dataDir }))) };
+  // Why the graphics card is not used, or null. The model program finds out
+  // when it looks for the card; until then a very old driver is not counted on.
+  let note = null;
+  const setCard = (usable, reason) => {
+    if (!hardware.gpu || (hardware.gpu.usable === usable && note === reason)) return;
+    hardware.gpu = { ...hardware.gpu, usable };
+    note = reason;
+    emit({ type: "system.changed", gpu: hardware.gpu, cardNote: note });
+  };
+  if (usesCuda(hardware) && hardware.gpu.cuda === 0) setCard(false, cardNote(hardware, { looked: false }));
   const chats = createChatStore({ dir: path.join(dataDir, "chats") });
   let engine = { state: "stopped" };
   const setEngine = (next) => {
@@ -116,7 +126,10 @@ export async function createCore({ dataDir, fetchImpl = fetch, hardware: givenHa
     dir: path.join(dataDir, "runner"),
     hardware,
     fetchImpl,
-    onStatus: (status) => setEngine(status),
+    onStatus: ({ card, note: reason, ...status }) => {
+      if (typeof card === "boolean") setCard(card, reason);
+      setEngine(status);
+    },
   });
 
   const connectors = createConnectors({ file: path.join(dataDir, "connectors.json"), ...(secrets ? { secrets } : {}), ...(openExternal ? { openExternal } : {}), pickFolder, memoryFile: path.join(dataDir, "memory.jsonl"), onChange: () => emit({ type: "connectors.changed" }) });
@@ -191,7 +204,9 @@ export async function createCore({ dataDir, fetchImpl = fetch, hardware: givenHa
         if (starting !== mine) throw new Error("Another model was chosen.");
         engine = { modelId, state: "preparing" };
         emit({ type: "engine.status", ...engine });
-        await runner.start({ modelPath: modelPath(model), contextTokens: model.contextTokens, onCard: placement(model, hardware) === "card" });
+        // The runner looks for the card itself, so what it found last time does not count here.
+        const asIfUsable = { ...hardware, gpu: hardware.gpu && { ...hardware.gpu, usable: true } };
+        await runner.start({ modelPath: modelPath(model), contextTokens: model.contextTokens, onCard: placement(model, asIfUsable) === "card" });
         if (starting !== mine) throw new Error("Another model was chosen.");
         settings.activeModel = modelId;
         await saveSettings();
@@ -214,6 +229,7 @@ export async function createCore({ dataDir, fetchImpl = fetch, hardware: givenHa
       supported: hardware.ramGb >= MIN_RAM_GB,
       minRamGb: MIN_RAM_LABEL_GB,
       recommended: recommendModel(hardware)?.id || null,
+      cardNote: note,
     }),
     // What the app has put on this computer, and a way to take all of it off
     // again (systems without an uninstaller need this inside the app).

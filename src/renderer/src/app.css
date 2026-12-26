@@ -153,7 +153,8 @@ h2 { font-size: var(--text-title); font-weight: 500; letter-spacing: -0.01em; }
 .prose pre { overflow-x: auto; padding: var(--space-md); border: 1px solid var(--color-rule); border-radius: var(--radius-part); background: var(--color-paper-2); line-height: 1.5; }
 .prose pre code { padding: 0; background: none; font-size: var(--text-sm); overflow-wrap: normal; }
 .prose table { display: block; overflow-x: auto; border-collapse: collapse; font-size: var(--text-sm); }
-.prose th, .prose td { padding: var(--space-xs) var(--space-sm); border-block-end: 1px solid var(--color-rule); text-align: start; }
+/* Words stay whole: a table wider than the window scrolls sideways in its own box. */
+.prose th, .prose td { padding: var(--space-xs) var(--space-sm); border-block-end: 1px solid var(--color-rule); text-align: start; overflow-wrap: normal; }
 .prose blockquote { margin-inline: 0; padding-inline-start: var(--space-md); border-inline-start: 2px solid var(--color-rule); color: var(--color-muted); }
 
 .composer { padding: 0 var(--space-lg) var(--space-md); }

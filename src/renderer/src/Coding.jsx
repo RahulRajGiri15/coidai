@@ -113,7 +113,7 @@ function Steps({ steps, live }) {
   );
 }
 
-export default function Coding({ coding, engine, models, viewing, closeFile }) {
+export default function Coding({ coding, engine, models, slow, viewing, closeFile }) {
   const { state, error, setError, act } = coding;
   const [draft, setDraft] = useState("");
   const [confirmUndo, setConfirmUndo] = useState(false);
@@ -260,7 +260,7 @@ export default function Coding({ coding, engine, models, viewing, closeFile }) {
 
       <div className="composer">
         <div className="chat__column">
-          <EngineNotice engine={engine} models={models} />
+          <EngineNotice engine={engine} models={models} slow={slow} />
           {!state.running && state.changes.length > 0 && (
             <div className="notice notice--row changes">
               <span>

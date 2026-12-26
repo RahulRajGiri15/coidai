@@ -87,9 +87,10 @@ const PROCESSOR_COMFORT_BYTES = 3_500_000_000;
 export function placement(model, { ramGb = 0, gpu = null } = {}) {
   if (ramGb < MIN_RAM_GB) return "none";
   if (gpu?.shared) return ramGb >= model.minRamGb ? "card" : "none";
-  // The whole model on the card, with room left for the conversation.
+  // The whole model on the card, with room left for the conversation. A card
+  // the model program cannot reach (`usable: false`) counts as no card.
   const needGb = (model.sizeBytes / 1e9) * 1.1 + 0.3;
-  if (gpu && gpu.vramGb >= needGb) return "card";
+  if (gpu && gpu.usable !== false && gpu.vramGb >= needGb) return "card";
   return ramGb >= model.minRamGb ? "memory" : "none";
 }
 

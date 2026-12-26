@@ -4,9 +4,12 @@
 import { LIBRARY } from "../src/core/connectorLibrary.mjs";
 import { MODELS, MIN_RAM_GB, MIN_RAM_LABEL_GB, recommendModel, describeFit } from "../src/core/catalog.mjs";
 import { titleFrom } from "../src/core/chats.mjs";
+import { cardNote } from "../src/core/runner.mjs";
 
 const HARDWARE = {
-  laptop: { platform: "win32", arch: "x64", ramGb: 15.4, cpu: "AMD Ryzen 7 4800H", cores: 16, gpu: { name: "NVIDIA GeForce RTX 3050 Laptop GPU", vendor: "nvidia", vramGb: 4 }, freeDiskGb: 92 },
+  laptop: { platform: "win32", arch: "x64", ramGb: 15.4, cpu: "AMD Ryzen 7 4800H", cores: 16, gpu: { name: "NVIDIA GeForce RTX 3050 Laptop GPU", vendor: "nvidia", vramGb: 4, driver: "566.07", cuda: 12, usable: true }, freeDiskGb: 92 },
+  // A card whose driver is too old for the model program.
+  oldDriver: { platform: "win32", arch: "x64", ramGb: 15.9, cpu: "Intel Core i7-9750H", cores: 12, gpu: { name: "NVIDIA GeForce RTX 2070 with Max-Q Design", vendor: "nvidia", vramGb: 8, driver: "472.12", cuda: 0, usable: false }, freeDiskGb: 120 },
   small: { platform: "win32", arch: "x64", ramGb: 7.7, cpu: "Intel Core i5-1135G7", cores: 8, gpu: null, freeDiskGb: 41 },
   tiny: { platform: "win32", arch: "x64", ramGb: 3.9, cpu: "Intel Celeron N4020", cores: 2, gpu: null, freeDiskGb: 12 },
   old: { platform: "win32", arch: "x64", ramGb: 1.9, cpu: "Intel Atom x5-Z8350", cores: 4, gpu: null, freeDiskGb: 9 },
@@ -24,6 +27,16 @@ console.log(evens);
 \`\`\`
 
 It runs on your own computer, so nothing leaves it. A longer line follows to show wrapping: averyveryverylongwordwithoutanyspacesatalltocheckthatitbreaksinsteadofoverflowingthebubble.`;
+
+const TABLE = `Here is a simple plan for the morning.
+
+| Time | Activity | Minutes | Equipment | Notes |
+| --- | --- | --- | --- | --- |
+| 09:00 | Warm-up and stretching | 15 | None | Go slowly and breathe |
+| 09:15 | Interval running | 30 | Running shoes | Rest one minute between rounds |
+| 09:45 | Strength exercises | 25 | Dumbbells | \`3 x 12\` repetitions |
+
+Drink water between the parts.`;
 
 const SOURCES = [
   { title: "Release notes for the newest version", url: "https://www.example.org/blog/release-notes" },
@@ -80,13 +93,13 @@ export function createMockCore() {
   function reset(name = "fresh") {
     timers.forEach(clearTimeout);
     timers.clear();
-    const ready = name === "ready" || name === "engine-error" || name === "busy" || name.startsWith("code");
+    const ready = name === "ready" || name === "old-driver" || name === "engine-error" || name === "busy" || name.startsWith("code");
     state = {
       name,
-      hardware: HARDWARE[{ small: "small", tiny: "tiny", unsupported: "old", big: "big" }[name] || "laptop"],
+      hardware: HARDWARE[{ small: "small", tiny: "tiny", unsupported: "old", big: "big", "old-driver": "oldDriver" }[name] || "laptop"],
       installed: new Set(ready ? ["qwen3.5-9b", "qwen3.5-4b"] : []),
       downloads: new Map(),
-      engine: name === "ready" || name === "busy" || name.startsWith("code") ? { state: "ready", modelId: "qwen3.5-4b" } : name === "engine-error" ? { state: "error", modelId: "qwen3.5-4b", message: "The model took too long to load." } : { state: "stopped" },
+      engine: name === "ready" || name === "old-driver" || name === "busy" || name.startsWith("code") ? { state: "ready", modelId: "qwen3.5-4b" } : name === "engine-error" ? { state: "error", modelId: "qwen3.5-4b", message: "The model took too long to load." } : { state: "stopped" },
       settings: { activeModel: ready ? "qwen3.5-4b" : null },
       chats: new Map(),
       replies: new Map(),
@@ -112,6 +125,7 @@ export function createMockCore() {
         { role: "user", content: "Thanks. And the odd ones?", at: now },
         { role: "assistant", content: "Flip the test: `numbers.filter((n) => n % 2 !== 0)`.", at: now, sources: SOURCES },
       ], 1000);
+      add("A plan for the morning", [{ role: "user", content: "Make a table with a morning training plan.", at: now }, { role: "assistant", content: TABLE, at: now }], 2000);
       add("A very long chat title that should be cut off neatly in the list", [{ role: "user", content: "Hello", at: now }], 86_400_000);
       for (let i = 0; i < 14; i += 1) add(`Earlier chat ${i + 1}`, [{ role: "user", content: "Hi", at: now }], 86_400_000 * (i + 2));
     }
@@ -135,7 +149,7 @@ export function createMockCore() {
       emit({ type: "mock.reset" });
       return { name };
     },
-    "system.info": () => ({ ...state.hardware, supported: state.hardware.ramGb >= MIN_RAM_GB, minRamGb: MIN_RAM_LABEL_GB, recommended: recommendModel(state.hardware)?.id || null }),
+    "system.info": () => ({ ...state.hardware, supported: state.hardware.ramGb >= MIN_RAM_GB, minRamGb: MIN_RAM_LABEL_GB, recommended: recommendModel(state.hardware)?.id || null, cardNote: state.hardware.gpu?.usable === false ? cardNote(state.hardware) : null }),
     "data.usage": () => ({ modelBytes: MODELS.filter((m) => state.installed?.has?.(m.id)).reduce((sum, m) => sum + m.sizeBytes, 0) || 3_030_000_000, runnerBytes: 660_000_000, chats: 3, folder: "C:/Users/sam/AppData/Roaming/COID AI" }),
     "data.clear": ({ confirm } = {}) => {
       if (confirm !== "remove everything") throw new Error("Nothing was removed.");

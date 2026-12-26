@@ -167,7 +167,7 @@ export default function Models({ info, models, engine, failures, refresh, clearF
           </div>
           <div>
             <dt>Graphics</dt>
-            <dd>{info.gpu ? `${info.gpu.name}${info.gpu.shared ? "" : `, ${info.gpu.vramGb} GB`}` : "No separate graphics card found"}</dd>
+            <dd>{info.gpu ? `${info.gpu.name}${info.gpu.shared ? "" : `, ${info.gpu.vramGb} GB`}${info.gpu.usable === false ? " (not in use)" : ""}` : "No separate graphics card found"}</dd>
           </div>
           <div>
             <dt>Free disk space</dt>
@@ -175,6 +175,8 @@ export default function Models({ info, models, engine, failures, refresh, clearF
           </div>
         </dl>
       </section>
+
+      {info.cardNote && <p className="notice" role="status">{info.cardNote}</p>}
 
       {engine.state === "error" && (
         <p className="notice" role="alert">

@@ -6,8 +6,18 @@ import Markdown from "./Markdown.jsx";
 
 const STARTERS = ["Explain how a hash map works", "Write a Python script that renames files by date", "Plan a three-day trip on a small budget"];
 
-export function EngineNotice({ engine, models }) {
-  if (engine.state === "ready") return null;
+/** What the user should know about the model right now. `slow` is set while the graphics card is there but not used. */
+export function EngineNotice({ engine, models, slow }) {
+  if (engine.state === "ready") {
+    if (!slow) return null;
+    return (
+      <div className="notice notice--row" role="status">
+        <span>The graphics card is not in use, so answers take longer.</span>
+        <a className="btn btn--quiet" href="#/models">See why</a>
+        <button type="button" className="btn btn--quiet" onClick={slow.hide}>Hide</button>
+      </div>
+    );
+  }
   const installed = models?.filter((model) => model.status === "installed") || [];
   if (engine.state === "error") {
     return (
@@ -84,7 +94,7 @@ function Sources({ sources }) {
   );
 }
 
-export default function Chat({ chatId, engine, models, onChatEvent, refreshChats, newChat }) {
+export default function Chat({ chatId, engine, models, slow, onChatEvent, refreshChats, newChat }) {
   const [question, setQuestion] = useState(null); // a connector use waiting for a yes or no
   const answer = (allow) => {
     const id = question.id;
@@ -322,7 +332,7 @@ export default function Chat({ chatId, engine, models, onChatEvent, refreshChats
 
       <div className="composer">
         <div className="chat__column">
-          <EngineNotice engine={engine} models={models} />
+          <EngineNotice engine={engine} models={models} slow={slow} />
           <form className="composer__box" onSubmit={submit}>
             <button type="button" className="icon-btn composer__web" aria-pressed={web} aria-label="Web search" title={web ? "Web search is on. Your search words and the pages it opens go to the web." : "Web search is off."} onClick={toggleWeb}>
               <Globe size={18} aria-hidden="true" />

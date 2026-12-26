@@ -8,7 +8,12 @@ import path from "node:path";
 
 export class DownloadError extends Error {}
 
-async function sizeOf(file) {
+/** A disk that cannot take the file. `disk` tells it apart from trouble with the server. */
+export const diskError = (full) =>
+  Object.assign(new DownloadError(full ? "There is not enough free space on this disk." : "The file could not be saved (the disk may be full or the folder protected)."), { disk: true });
+
+/** How many bytes a file holds; 0 when it is not there. */
+export async function sizeOf(file) {
   try {
     return (await stat(file)).size;
   } catch {
@@ -80,24 +85,24 @@ async function downloadOnce({ url, dest, sha256, signal, onProgress = () => {}, 
   report(true);
 
   const out = createWriteStream(part, { flags: have ? "a" : "w" });
-  let diskError = null;
-  const failed = new Promise((_, reject) => out.once("error", (error) => reject((diskError = error))));
+  let writeError = null;
+  const failed = new Promise((_, reject) => out.once("error", (error) => reject((writeError = error))));
   failed.catch(() => {});
   try {
     for await (const chunk of response.body) {
       received += chunk.length;
       if (!out.write(chunk)) await Promise.race([new Promise((resolve) => out.once("drain", resolve)), failed]);
-      if (diskError) throw diskError;
+      if (writeError) throw writeError;
       report(false);
     }
   } catch (error) {
-    if (error !== diskError) throw error;
-    throw new DownloadError(error.code === "ENOSPC" ? "There is not enough free space on this disk." : "The file could not be saved (the disk may be full or the folder protected).");
+    if (error !== writeError) throw error;
+    throw diskError(error.code === "ENOSPC");
   } finally {
-    if (diskError) out.destroy();
+    if (writeError) out.destroy();
     else await Promise.race([new Promise((resolve) => out.end(resolve)), failed.catch(() => {})]);
   }
-  if (diskError) throw new DownloadError(diskError.code === "ENOSPC" ? "There is not enough free space on this disk." : "The file could not be saved (the disk may be full or the folder protected).");
+  if (writeError) throw diskError(writeError.code === "ENOSPC");
   if (total && received !== total) {
     throw new Error("The download stopped before the file was complete. Try again to continue it.");
   }

@@ -4,10 +4,11 @@
 
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { access, mkdir, readdir, rm, writeFile, readFile } from "node:fs/promises";
+import { access, mkdir, readdir, rename, rm, writeFile, readFile } from "node:fs/promises";
 import net from "node:net";
 import path from "node:path";
-import { downloadFile } from "./download.mjs";
+import { diskError, downloadFile, DownloadError, sha256File, sizeOf } from "./download.mjs";
+import { freeBytes } from "./hardware.mjs";
 
 // One known release, so every user gets the same, tested runner.
 export const RUNNER_TAG = "b13171";
@@ -15,6 +16,7 @@ const RELEASES = "https://github.com/ggml-org/llama.cpp/releases/download";
 
 // What each file of this release must hash to. A file that does not match is never unpacked or run.
 const RUNNER_SHA256 = {
+  "cudart-llama-bin-win-cuda-12.4-x64.zip": "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6",
   "cudart-llama-bin-win-cuda-13.5-x64.zip": "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba",
   "llama-b13171-bin-macos-arm64.tar.gz": "2aabc6be47f7287c30c734c6af2118a765b8e1db17bde84af3a34c134561d84b",
   "llama-b13171-bin-macos-x64.tar.gz": "bae9cd399cb4d676a85c736edbc7c0ef4e186a5be615efd0b8d17bdaaff04b86",
@@ -24,22 +26,32 @@ const RUNNER_SHA256 = {
   "llama-b13171-bin-ubuntu-x64.tar.gz": "9dfd06783e12d2d03db426fa77497f380acea847b8b3ce1c24b9d6b11b401e9b",
   "llama-b13171-bin-win-cpu-arm64.zip": "ce9979d10ef19cda45ffcec16fe32ccb390ab25b3316ddf2ccf4246cbbd12c98",
   "llama-b13171-bin-win-cpu-x64.zip": "5d91f747a77f5418ba825ec7f6b7a51c31fdbada720a51ad6ba3c3982525fbef",
+  "llama-b13171-bin-win-cuda-12.4-x64.zip": "eeb76673d161f9711eccc069628d922ed2e21447f9204908a8b51c48bf07207b",
   "llama-b13171-bin-win-cuda-13.5-x64.zip": "a3dda258640781774c571ad944708a854f8058970c5a64494c8e9af7d13b106a",
   "llama-b13171-bin-win-vulkan-arm64.zip": "4c2ad3b5f810514ab27c8ff7de22aa9d43df7abda6717867481056d79605c225",
   "llama-b13171-bin-win-vulkan-x64.zip": "71436f810fce3195ce5f90603184cc14da31f5401c60d1624ef8c723ff74a0cd",
 };
 
+/** Whether this computer's graphics card is reached through NVIDIA's own build. */
+export const usesCuda = ({ platform, arch, gpu }) => platform === "win32" && arch === "x64" && gpu?.vendor === "nvidia";
+
 /**
  * Runner builds to try for a computer, best first. A build can need a second
- * file (`extra`) unpacked beside it.
+ * file (`extra`) unpacked beside it, and free space to put it in while the
+ * old one is still there (`needBytes`). `alsoGood` names other builds that
+ * serve as well: one that is already installed is not replaced.
  */
 export function runnerAssets({ platform, arch, gpu }, tag = RUNNER_TAG) {
   const file = (name) => ({ name, url: `${RELEASES}/${tag}/${name}`, sha256: tag === RUNNER_TAG ? RUNNER_SHA256[name] : undefined });
   const builds = [];
   // An NVIDIA card is only reached through NVIDIA's own build: on laptops
   // with two graphics chips the general build sees just the built-in one.
-  if (platform === "win32" && arch === "x64" && gpu?.vendor === "nvidia") {
-    builds.push({ ...file(`llama-${tag}-bin-win-cuda-13.5-x64.zip`), extra: [file("cudart-llama-bin-win-cuda-13.5-x64.zip")] });
+  // It comes in two families. The newer one starts on an older driver too,
+  // but then finds no card and quietly works on the processor.
+  const cuda = (version) => ({ ...file(`llama-${tag}-bin-win-cuda-${version}-x64.zip`), extra: [file(`cudart-llama-bin-win-cuda-${version}-x64.zip`)], needBytes: 2.5e9 });
+  if (usesCuda({ platform, arch, gpu }) && gpu.cuda !== 0) {
+    // With an unknown driver the older family is the safe choice: every driver that runs the newer one runs it as well.
+    builds.push(gpu.cuda >= 13 ? { ...cuda("13.5"), alsoGood: [cuda("12.4").name] } : cuda("12.4"));
   }
   const names = {
     "win32-x64": [`llama-${tag}-bin-win-vulkan-x64.zip`, `llama-${tag}-bin-win-cpu-x64.zip`],
@@ -49,7 +61,12 @@ export function runnerAssets({ platform, arch, gpu }, tag = RUNNER_TAG) {
     "linux-x64": [`llama-${tag}-bin-ubuntu-vulkan-x64.tar.gz`, `llama-${tag}-bin-ubuntu-x64.tar.gz`],
     "linux-arm64": [`llama-${tag}-bin-ubuntu-vulkan-arm64.tar.gz`, `llama-${tag}-bin-ubuntu-arm64.tar.gz`],
   }[`${platform}-${arch}`];
-  return [...builds, ...(names || []).map(file)];
+  builds.push(...(names || []).map(file));
+  // A laptop can switch its card off to save power. NVIDIA's build still runs
+  // then, so it is not thrown away for one start. Someone who takes an NVIDIA
+  // card out for good also keeps that build, until "Remove everything".
+  if (platform === "win32" && arch === "x64" && !gpu) builds[0].alsoGood = [cuda("13.5").name, cuda("12.4").name];
+  return builds;
 }
 
 const exists = (file) => access(file).then(() => true, () => false);
@@ -97,58 +114,181 @@ function freePort() {
   });
 }
 
-export function createRunner({ dir, hardware, fetchImpl = fetch, onStatus = () => {} }) {
+/** The names of the graphics devices in the program's own list. */
+export function parseDevices(text) {
+  return [...String(text || "").matchAll(/^\s+[A-Za-z]+\d+:\s+(.+?)(?:\s+\(\d.*)?\s*$/gm)].map((match) => match[1]);
+}
+
+/** Asks a build which graphics devices it can use; null when it does not say. */
+function listDevices(server, signal) {
+  return new Promise((resolve) => {
+    execFile(server, ["--list-devices"], { cwd: path.dirname(server), windowsHide: true, timeout: 30_000, signal }, (error, stdout) => {
+      resolve(error || !/available devices/i.test(stdout) ? null : parseDevices(stdout));
+    });
+  });
+}
+
+/**
+ * Why a graphics card is not used, in plain words. `looked` is false while no
+ * build has searched for the card yet; `problem` is the reason the build for
+ * this card could not be put in place, when that is the cause.
+ */
+export function cardNote({ platform, arch, gpu }, { looked = true, problem } = {}) {
+  const slower = "so answers come from the processor and take longer.";
+  if (usesCuda({ platform, arch, gpu }) && gpu.cuda === 0) {
+    const update = "If NVIDIA has a newer driver for this card, install it, then close COID AI and open it again.";
+    if (!looked) return `The graphics driver on this computer (${gpu.driver}) is old, and COID AI may not be able to use the ${gpu.name} with it. ${update}`;
+    return `The graphics driver on this computer (${gpu.driver}) is too old for COID AI to use the ${gpu.name}, ${slower} ${update}`;
+  }
+  if (problem) return `COID AI could not set up the part that uses the ${gpu.name}, ${slower} ${problem} COID AI tries again the next time it opens.`;
+  return `COID AI cannot reach the ${gpu.name}, ${slower} Updating the NVIDIA driver and restarting the computer usually fixes this.`;
+}
+
+const folderOf = (name) => name.replace(/\.(zip|tar\.gz)$/, "");
+
+export function createRunner({ dir, hardware, fetchImpl = fetch, onStatus = () => {}, assetsFor = runnerAssets, unpack = extract, devicesOf = listDevices, freeSpace = freeBytes, spawnImpl = spawn }) {
   let child = null;
   let current = null; // { modelPath, port, baseUrl }
 
+  // The note of which builds are finished, and which ones do not work with this graphics driver.
   const variantFile = path.join(dir, "variant.json");
+  const driver = hardware.gpu?.driver ?? null;
 
-  /** Fetches the runner if it is not there yet. `skip` leaves out builds that failed to start. */
-  async function ensure({ signal, skip = [] } = {}) {
-    const root = path.join(dir, RUNNER_TAG);
+  /** Reads the note. The build put in place last comes first in `builds`. */
+  async function readNote() {
     let saved = null;
     try {
       saved = JSON.parse(await readFile(variantFile, "utf8"));
     } catch {
       saved = null;
     }
-    // Builds that failed to start here before are not tried again.
-    const failed = saved?.tag === RUNNER_TAG ? saved.failed || [] : [];
-    const assets = runnerAssets(hardware).filter((asset) => !skip.includes(asset.name) && !failed.includes(asset.name));
-    if (!assets.length) throw new Error("There is no model runner for this kind of computer yet.");
-    const asset = assets[0];
-    const have = await findServer(root);
-    // Keep what is installed only while it is the best build for this computer.
-    if (have && saved?.name === asset.name) return { server: have, name: saved.name };
-    await rm(root, { recursive: true, force: true });
-    await mkdir(root, { recursive: true });
-    onStatus({ state: "downloading-runner", received: 0, total: 0 });
-    for (const piece of [asset, ...(asset.extra || [])]) {
-      const archive = path.join(dir, piece.name);
-      await downloadFile({
-        url: piece.url,
-        sha256: piece.sha256,
-        dest: archive,
-        signal,
-        fetchImpl,
-        onProgress: (progress) => onStatus({ state: "downloading-runner", ...progress }),
-      });
-      await extract(archive, root);
-      await rm(archive, { force: true });
-    }
-    await writeFile(variantFile, JSON.stringify({ name: asset.name, tag: RUNNER_TAG, failed }));
-    const server = await findServer(root);
-    if (!server) throw new Error("The runner was downloaded but its program file is missing.");
-    return { server, name: asset.name };
+    if (saved?.tag !== RUNNER_TAG) return { builds: [], failed: [] };
+    // Version 0.1.0 noted one build, in a folder named after the release; each build now has a folder of its own.
+    const listed = Array.isArray(saved.builds) ? saved.builds : [{ name: saved.name, folder: RUNNER_TAG }];
+    return {
+      builds: listed
+        .filter((build) => Object.hasOwn(RUNNER_SHA256, build?.name))
+        .map(({ name, folder }) => ({ name, folder: folder === RUNNER_TAG ? RUNNER_TAG : folderOf(name) })),
+      // Another driver may well run what failed before.
+      failed: (saved.driver ?? null) === driver && Array.isArray(saved.failed) ? saved.failed : [],
+    };
   }
 
-  async function markFailed(names) {
-    try {
-      const saved = JSON.parse(await readFile(variantFile, "utf8"));
-      await writeFile(variantFile, JSON.stringify({ ...saved, failed: [...new Set([...(saved.failed || []), ...names])] }));
-    } catch {
-      // The next start tries the builds again.
+  async function writeNote({ builds, failed }) {
+    // Written beside it first, so a crash never leaves half a note.
+    await writeFile(`${variantFile}.tmp`, JSON.stringify({ tag: RUNNER_TAG, builds, driver, failed }));
+    await rename(`${variantFile}.tmp`, variantFile);
+  }
+
+  // One at a time: a start that was given up may still be unpacking.
+  let settled = Promise.resolve();
+  function inTurn(work) {
+    const mine = settled.then(work);
+    settled = mine.catch(() => {});
+    return mine;
+  }
+
+  let gaveUp = null; // { name, problem } of a build that could not be put in place since the app opened
+
+  /**
+   * Fetches the runner if it is not there yet. `skip` leaves out builds that
+   * failed to start. When a better build cannot be put in place an installed
+   * one is used, and `problem` says why.
+   */
+  async function ensure({ signal, skip = [] }) {
+    signal?.throwIfAborted();
+    const { builds, failed } = await readNote();
+    const works = (name) => !skip.includes(name) && !failed.includes(name);
+    const assets = assetsFor(hardware).filter((asset) => works(asset.name));
+    if (!assets.length) throw new Error("There is no model runner for this kind of computer yet.");
+    const asset = assets[0];
+    const ready = [];
+    for (const { name, folder } of builds) {
+      const server = works(name) ? await findServer(path.join(dir, folder)) : null;
+      if (server) ready.push({ server, name });
     }
+    // What is installed is used only while it is as good as the best build for this computer.
+    const good = ready.find(({ name }) => name === asset.name) || ready.find(({ name }) => asset.alsoGood?.includes(name));
+    if (good) return good;
+    const have = ready[0];
+    if (have && gaveUp?.name === asset.name) return { ...have, problem: gaveUp.problem };
+    const folder = folderOf(asset.name);
+    const root = path.join(dir, folder);
+    const pieces = [asset, ...(asset.extra || [])].map((piece) => ({ ...piece, archive: path.join(dir, piece.name) }));
+    const saved = pieces.flatMap(({ archive }) => [archive, `${archive}.part`]);
+    let downloading = false;
+    try {
+      // The working build stays until the new one has run, so there must be room for both.
+      if (have && asset.needBytes) {
+        const already = (await Promise.all(saved.map(sizeOf))).reduce((sum, size) => sum + size, 0);
+        if (((await freeSpace(dir)) ?? Infinity) + already < asset.needBytes) throw diskError(true);
+      }
+      onStatus({ state: "downloading-runner", received: 0, total: 0 });
+      // Everything is fetched before anything is unpacked, so a piece that is complete is never fetched twice.
+      downloading = true;
+      for (const { url, sha256, archive } of pieces) {
+        if (sha256 && (await sizeOf(archive)) && (await sha256File(archive)) === sha256) continue;
+        await downloadFile({
+          url,
+          sha256,
+          dest: archive,
+          signal,
+          fetchImpl,
+          // With a working build at hand, a missing connection should not keep anyone waiting.
+          ...(have ? { retries: 1 } : {}),
+          onProgress: (progress) => onStatus({ state: "downloading-runner", ...progress }),
+        });
+      }
+      downloading = false;
+      // The note must not vouch for this folder while it is being filled again.
+      const others = builds.filter((build) => build.folder !== folder);
+      if (others.length < builds.length) await writeNote({ builds: others, failed });
+      await rm(root, { recursive: true, force: true });
+      await mkdir(root, { recursive: true });
+      for (const { archive } of pieces) {
+        signal?.throwIfAborted();
+        await unpack(archive, root);
+      }
+      const server = await findServer(root);
+      if (!server) throw new Error("The runner was downloaded but its program file is missing.");
+      await writeNote({ builds: [{ name: asset.name, folder }, ...others], failed });
+      for (const file of saved) await rm(file, { force: true }).catch(() => {});
+      return { server, name: asset.name };
+    } catch (error) {
+      await rm(root, { recursive: true, force: true }).catch(() => {});
+      // What was downloaded before a lost connection or a change of mind is used next time; otherwise it only takes up space.
+      if (error.disk || !(downloading || signal?.aborted)) {
+        for (const file of saved) await rm(file, { force: true }).catch(() => {});
+      }
+      if (!have || signal?.aborted) throw error;
+      const problem = error instanceof DownloadError ? error.message : downloading ? "Check the internet connection." : "The files could not be unpacked; the disk may be full.";
+      gaveUp = { name: asset.name, problem };
+      return { ...have, problem };
+    }
+  }
+
+  /**
+   * Settles on the build that has just loaded a model: notes the ones in
+   * `skip`, which could not, and with `clear` removes everything else, older
+   * builds and downloads that were never finished.
+   */
+  async function settle({ server, name, skip, clear }) {
+    const { builds, failed } = await readNote();
+    const kept = clear ? builds.filter((build) => build.name === name) : builds;
+    // First the note, then the files: it never names a build that is half gone.
+    if (skip.length || kept.length < builds.length) await writeNote({ builds: kept, failed: [...new Set([...failed, ...skip])] });
+    if (!clear) return;
+    const keep = [path.relative(dir, server).split(path.sep)[0], path.basename(variantFile), path.basename(pidFile)];
+    for (const entry of await readdir(dir)) {
+      if (!keep.includes(entry)) await rm(path.join(dir, entry), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
+    }
+  }
+
+  /** Whether this build reaches the computer's own graphics card; null when there is none, or it cannot tell. */
+  async function reachesCard(server, signal) {
+    if (hardware.gpu?.vendor !== "nvidia") return null;
+    const devices = await devicesOf(server, signal);
+    return devices && devices.some((name) => /nvidia/i.test(name) || name.includes(hardware.gpu.name));
   }
 
   // Each start and each stop takes the next turn. A start that is no longer
@@ -163,6 +303,7 @@ export function createRunner({ dir, hardware, fetchImpl = fetch, onStatus = () =
       signal?.throwIfAborted();
       if (state.exited) {
         const error = new Error("The model could not load on this computer. It may need more memory than is free: close other programs, or choose a smaller model.");
+        error.exited = true;
         error.wrongBuild = state.quick;
         throw error;
       }
@@ -217,7 +358,7 @@ export function createRunner({ dir, hardware, fetchImpl = fetch, onStatus = () =
       // model between card and memory, keeping a small margin free.
       ...(onCard ? ["-ngl", "all"] : ["-fitt", "256"]),
     ];
-    const proc = spawn(server, args, { cwd: path.dirname(server), windowsHide: true, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, LLAMA_API_KEY: apiKey } });
+    const proc = spawnImpl(server, args, { cwd: path.dirname(server), windowsHide: true, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, LLAMA_API_KEY: apiKey } });
     child = proc;
     const began = Date.now();
     const state = { exited: false, quick: false };
@@ -243,7 +384,11 @@ export function createRunner({ dir, hardware, fetchImpl = fetch, onStatus = () =
     return current;
   }
 
-  /** Makes sure the given model is loaded and answering. */
+  /**
+   * Makes sure the given model is loaded and answering. The "ready" status
+   * carries `card`, whether the computer's own graphics card is in reach
+   * (null when there is none or it is not known), and `note`, why not.
+   */
   async function start({ modelPath, contextTokens, onCard = false, signal: given }) {
     if (current?.modelPath === modelPath && child) return current;
     const mine = ++turn;
@@ -254,33 +399,48 @@ export function createRunner({ dir, hardware, fetchImpl = fetch, onStatus = () =
     await halt();
     await reapLeftover();
     const skip = [];
+    let loadError = null; // why the build before could not load the model
+    let whole = onCard; // the whole model on the card, as long as that works
     for (;;) {
-      let server, name;
+      let server, name, problem;
       try {
-        ({ server, name } = await ensure({ signal, skip }));
+        ({ server, name, problem } = await inTurn(() => ensure({ signal, skip })));
       } catch (error) {
         if (mine !== turn) throw new Error(STOPPED);
-        throw error;
+        // With no other build to be had, what went wrong with the model says more than the missing build.
+        throw signal.aborted || error.disk ? error : loadError || error;
       }
       if (mine !== turn) throw new Error(STOPPED);
       onStatus({ state: "loading" });
+      let card = null;
       try {
-        const info = await launch(server, { modelPath, contextTokens, onCard }, signal, mine);
+        card = await reachesCard(server, signal);
         if (mine !== turn) throw new Error(STOPPED);
-        // A build is only marked as not working here once another build has loaded the same model.
-        if (skip.length) await markFailed(skip);
-        onStatus({ state: "ready" });
+        const info = await launch(server, { modelPath, contextTokens, onCard: whole && card !== false }, signal, mine);
+        if (mine !== turn) throw new Error(STOPPED);
+        onStatus({ state: "ready", card, note: card === false ? cardNote(hardware, { problem }) : null });
+        // A build is only noted as not working here now that another one has loaded the same model.
+        // One that could not be put in place may be half downloaded: that is continued next time.
+        await inTurn(() => settle({ server, name, skip, clear: !problem })).catch(() => {});
+        if (mine !== turn) throw new Error(STOPPED);
         return info;
       } catch (error) {
         if (mine !== turn) throw new Error(STOPPED);
         await halt();
         signal?.throwIfAborted();
+        // Another program may be using most of the card's memory: then the model is shared between card and main memory.
+        if (error.exited && card === true && whole) {
+          whole = false;
+          continue;
+        }
         // A graphics build can stop at once on a computer without the right
         // drivers: fall back to the next build. Anything else (too slow, too
         // little memory) is not the build's fault.
         if (!error.wrongBuild) throw error;
         skip.push(name);
-        if (!runnerAssets(hardware).some((asset) => !skip.includes(asset.name))) throw error;
+        loadError = error;
+        whole = onCard;
+        if (!assetsFor(hardware).some((asset) => !skip.includes(asset.name))) throw error;
       }
     }
   }

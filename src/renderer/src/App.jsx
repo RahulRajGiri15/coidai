@@ -17,6 +17,9 @@ const ENGINE_LABEL = {
   error: "Could not start",
 };
 
+// A card that can never be used is explained once, not at every start; a new reason is shown again.
+const HIDDEN_NOTE = "hidden-card-note";
+
 export default function App() {
   const route = useRoute();
   const [info, setInfo] = useState(null);
@@ -26,6 +29,7 @@ export default function App() {
   const [failures, setFailures] = useState({});
   const [loadError, setLoadError] = useState(null);
   const [drawer, setDrawer] = useState(false);
+  const [hidCardNote, setHidCardNote] = useState(() => localStorage.getItem(HIDDEN_NOTE)); // the note the user has put away
   const listeners = useRef(new Set());
   const autoStarted = useRef(false);
 
@@ -64,6 +68,10 @@ export default function App() {
     load();
     return subscribe((event) => {
       if (event.type === "engine.status") setEngine(event);
+      if (event.type === "system.changed") {
+        setInfo((now) => now && { ...now, gpu: event.gpu, cardNote: event.cardNote });
+        refreshModels();
+      }
       if (event.type === "models.progress") {
         setModels((list) => list?.map((model) => (model.id === event.id ? { ...model, status: "downloading", progress: event } : model)));
       }
@@ -118,6 +126,7 @@ export default function App() {
   useEffect(() => setViewing(null), [folderPath]);
 
   const active = models?.find((model) => model.id === engine.modelId);
+  const slow = info?.cardNote && info.cardNote !== hidCardNote ? { hide: () => { localStorage.setItem(HIDDEN_NOTE, info.cardNote); setHidCardNote(info.cardNote); } } : null;
   const onModels = route.screen === "models";
   const onCode = route.screen === "code";
   const onConnectors = route.screen === "connectors";
@@ -182,9 +191,9 @@ export default function App() {
           </aside>
           {drawer && <button type="button" className="scrim" aria-label={`Close ${sideName}`} onClick={() => setDrawer(false)} />}
           {onCode ? (
-            <Coding coding={coding} engine={engine} models={models} viewing={viewing} closeFile={() => setViewing(null)} />
+            <Coding coding={coding} engine={engine} models={models} slow={slow} viewing={viewing} closeFile={() => setViewing(null)} />
           ) : (
-            <Chat chatId={route.id} engine={engine} models={models} onChatEvent={onChatEvent} refreshChats={refreshChats} newChat={newChat} />
+            <Chat chatId={route.id} engine={engine} models={models} slow={slow} onChatEvent={onChatEvent} refreshChats={refreshChats} newChat={newChat} />
           )}
         </div>
       )}

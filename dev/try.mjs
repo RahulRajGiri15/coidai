@@ -43,6 +43,8 @@ core.on((e) => { if (e.type === "engine.status" && e.state !== "downloading-runn
 const before = await gpuUsed();
 const loadStart = Date.now();
 await core.call("engine.start", { modelId });
+const { gpu, cardNote } = await core.call("system.info");
+console.log(gpu ? `graphics card: ${gpu.usable === false ? "not used" : gpu.usable ? "used" : "not known"}${gpu.driver ? `; driver ${gpu.driver}` : ""}${cardNote ? ` (${cardNote})` : ""}` : "graphics card: none");
 console.log(`loaded in ${((Date.now() - loadStart) / 1000).toFixed(1)} s; graphics memory used ${before} -> ${await gpuUsed()} MB`);
 
 const chat = await core.call("chats.create");
