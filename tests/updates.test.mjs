@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { mkdir, mkdtemp, readdir, readFile, rm, rmdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, rmdir, stat, writeFile } from "node:fs/promises";
 
 import { createUpdates, isNewer, parseVersion, DOWNLOAD_PAGE, LATEST_URL } from "../src/core/updates.mjs";
 import { MODELS } from "../src/core/catalog.mjs";
@@ -144,6 +144,14 @@ test("updates: a hidden version stays hidden, the one after it is shown", async 
   await updates.hide("everything");
   await updates.hide(undefined);
   assert.equal(box.saved.hidden, "0.2.0");
+});
+
+test("updates: a version that is taken back is no longer shown", async () => {
+  const box = app();
+  assert.equal((await box.open().check()).newer, "0.2.0");
+  box.time += 25 * HOUR;
+  box.say = () => answer({ windows: "0.1.5" });
+  assert.equal((await box.open().check()).newer, null);
 });
 
 test("updates: once the new version is installed the line is gone, without asking", async () => {
@@ -284,6 +292,7 @@ test("core: a save that fails leaves the settings from before in place", async (
     await mkdir(`${file}.tmp`); // in the way of the next save
     await assert.rejects(core.call("settings.set", { web: true }));
     assert.equal(JSON.parse(await readFile(file, "utf8")).web, false);
+    assert.equal((await core.call("settings.get")).web, false);
     // One failed save does not hold up the ones after it.
     await rm(`${file}.tmp`, { recursive: true });
     await core.call("updates.hide", { version: "0.2.0" });
@@ -326,7 +335,7 @@ test("core: a model or folder in use works, also when it cannot be remembered fo
     const core = await createCore({ dataDir, hardware: computer, makeRunner: running, pickFolder: async () => folder });
     assert.equal((await core.call("engine.start", { modelId: MODELS[0].id })).state, "ready");
     assert.equal((await core.call("engine.status")).state, "ready");
-    assert.equal((await core.call("coding.choose")).folder.path, folder);
+    assert.equal((await core.call("coding.choose")).folder.path, await realpath(folder));
     await core.call("models.remove", { id: MODELS[0].id });
     assert.equal((await core.call("models.list"))[0].status, "missing");
     await core.close();

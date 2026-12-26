@@ -290,8 +290,14 @@ export async function createCore({ dataDir, fetchImpl = fetch, hardware: givenHa
     },
     "settings.get": async () => settings,
     "settings.set": async ({ web: useWeb }) => {
+      const before = settings.web;
       if (typeof useWeb === "boolean") settings.web = useWeb;
-      await saveSettings();
+      try {
+        await saveSettings();
+      } catch (error) {
+        settings.web = before; // the switch on screen goes back too
+        throw error;
+      }
       return settings;
     },
     // Whether a newer version of the app is offered. Asks COID's server at most once a day.
