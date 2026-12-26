@@ -107,7 +107,8 @@ async function checkAddress(address, resolve) {
   return url;
 }
 
-async function readLimited(response, limit) {
+/** The start of an answer as text: reading stops once `limit` bytes have come in. */
+export async function readLimited(response, limit) {
   const chunks = [];
   let size = 0;
   for await (const chunk of response.body) {

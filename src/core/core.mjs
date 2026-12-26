@@ -3,7 +3,7 @@
 //   core.call("chats.list")           -> a result
 //   core.on((event) => ...)           -> progress as it happens
 
-import { rm, stat, readFile, readdir, writeFile, mkdir } from "node:fs/promises";
+import { rm, stat, readFile, readdir, rename, writeFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { createCodingSession } from "./coding/session.mjs";
 import { MODELS, MIN_RAM_GB, MIN_RAM_LABEL_GB, findModel, modelUrl, recommendModel, describeFit, placement } from "./catalog.mjs";
@@ -14,6 +14,7 @@ import { createChatStore, titleFrom } from "./chats.mjs";
 import { streamChat } from "./stream.mjs";
 import { createWeb, runWebTool, WEB_TOOLS } from "./web.mjs";
 import { createConnectors } from "./connectors.mjs";
+import { createUpdates } from "./updates.mjs";
 import { randomUUID } from "node:crypto";
 
 const SYSTEM_PROMPT =
@@ -34,6 +35,18 @@ const NO_WEB_PROMPT =
 
 // How many times in one answer the model may go to the web before it must answer.
 const WEB_ROUNDS = 3;
+
+/** Puts a finished file in place of another. On Windows a virus scanner or backup can hold the old one for a moment. */
+async function swapIn(from, to) {
+  for (let tries = 10; ; tries -= 1) {
+    try {
+      return await rename(from, to);
+    } catch (error) {
+      if (tries <= 1 || !["EPERM", "EACCES", "EBUSY"].includes(error.code)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+}
 
 async function folderBytes(dir) {
   let total = 0;
@@ -98,7 +111,7 @@ export function addressesIn(text) {
   });
 }
 
-export async function createCore({ dataDir, fetchImpl = fetch, hardware: givenHardware, makeRunner = createRunner, pickFolder = async () => null, makeProvider, web = createWeb(), secrets, openExternal } = {}) {
+export async function createCore({ dataDir, fetchImpl = fetch, hardware: givenHardware, makeRunner = createRunner, pickFolder = async () => null, makeProvider, web = createWeb(), secrets, openExternal, version } = {}) {
   const listeners = new Set();
   const emit = (event) => listeners.forEach((listener) => listener(event));
   const modelsDir = path.join(dataDir, "models");
@@ -160,7 +173,25 @@ export async function createCore({ dataDir, fetchImpl = fetch, hardware: givenHa
   } catch {
     // First run.
   }
-  const saveSettings = () => writeFile(settingsFile, JSON.stringify(settings));
+  // One save at a time, written beside the file and then swapped: neither two
+  // saves at once nor a crash can leave a file that cannot be read.
+  let saving = Promise.resolve();
+  const saveSettings = () =>
+    (saving = saving.catch(() => {}).then(async () => {
+      await writeFile(`${settingsFile}.tmp`, JSON.stringify(settings), { flush: true });
+      await swapIn(`${settingsFile}.tmp`, settingsFile);
+    }));
+
+  const updates = createUpdates({
+    version,
+    platform: hardware.platform,
+    fetchImpl,
+    read: () => settings.updates || {},
+    write: (change) => {
+      settings.updates = { ...settings.updates, ...change };
+      return saveSettings();
+    },
+  });
 
   const modelPath = (model) => path.join(modelsDir, model.file);
   const isInstalled = (model) => stat(modelPath(model)).then((s) => s.isFile(), () => false);
@@ -209,7 +240,8 @@ export async function createCore({ dataDir, fetchImpl = fetch, hardware: givenHa
         await runner.start({ modelPath: modelPath(model), contextTokens: model.contextTokens, onCard: placement(model, asIfUsable) === "card" });
         if (starting !== mine) throw new Error("Another model was chosen.");
         settings.activeModel = modelId;
-        await saveSettings();
+        // What was done stands, also when remembering it for next time does not work.
+        await saveSettings().catch(() => {});
         return engine;
       } catch (error) {
         if (starting === mine) setEngine({ state: "error", message: error.message });
@@ -224,6 +256,7 @@ export async function createCore({ dataDir, fetchImpl = fetch, hardware: givenHa
   const methods = {
     "system.info": async () => ({
       ...hardware,
+      version,
       // Downloads use up the disk, so this is measured each time it is asked for.
       ...(givenHardware ? {} : { freeDiskGb: await freeDiskGb(dataDir) }),
       supported: hardware.ramGb >= MIN_RAM_GB,
@@ -243,11 +276,13 @@ export async function createCore({ dataDir, fetchImpl = fetch, hardware: givenHa
       replies.forEach((controller) => controller.abort());
       coding.stop();
       questions.forEach((entry) => entry.resolve(false));
+      await updates.close();
       await connectors.close();
       await runner.stop();
+      await saving.catch(() => {});
       engine = { state: "stopped" };
       // Only what this app made: never the whole folder, which may hold other things.
-      for (const name of ["models", "runner", "chats", "settings.json", "connectors.json", "memory.jsonl"]) {
+      for (const name of ["models", "runner", "chats", "settings.json", "settings.json.tmp", "connectors.json", "memory.jsonl"]) {
         await rm(path.join(dataDir, name), { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
       }
       emit({ type: "app.quit" });
@@ -259,6 +294,9 @@ export async function createCore({ dataDir, fetchImpl = fetch, hardware: givenHa
       await saveSettings();
       return settings;
     },
+    // Whether a newer version of the app is offered. Asks COID's server at most once a day.
+    "updates.check": () => updates.check(),
+    "updates.hide": ({ version: which }) => updates.hide(which),
     "models.list": describeModels,
 
     "models.download": async ({ id }) => {
@@ -315,7 +353,7 @@ export async function createCore({ dataDir, fetchImpl = fetch, hardware: givenHa
       await rm(`${modelPath(model)}.part`, { force: true });
       if (settings.activeModel === id) {
         settings.activeModel = null;
-        await saveSettings();
+        await saveSettings().catch(() => {});
       }
       return {};
     },
@@ -477,7 +515,7 @@ export async function createCore({ dataDir, fetchImpl = fetch, hardware: givenHa
     model: () => (engine.state === "ready" && runner.current ? { baseUrl: runner.current.baseUrl, apiKey: runner.current.apiKey, contextTokens: findModel(engine.modelId)?.contextTokens } : null),
     remember: async (folder) => {
       settings.codingFolder = folder;
-      await saveSettings();
+      await saveSettings().catch(() => {});
     },
     ...(makeProvider ? { makeProvider } : {}),
   });
@@ -501,8 +539,10 @@ export async function createCore({ dataDir, fetchImpl = fetch, hardware: givenHa
       replies.forEach((controller) => controller.abort());
       coding.stop();
       questions.forEach((entry) => entry.resolve(false));
+      await updates.close();
       await connectors.close();
       await runner.stop();
+      await saving.catch(() => {});
     },
   };
 }

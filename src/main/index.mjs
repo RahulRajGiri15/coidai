@@ -54,6 +54,7 @@ if (!app.requestSingleInstanceLock()) {
     const dataDir = (!app.isPackaged && process.env.COID_AI_DATA) || app.getPath("userData");
     core = await createCore({
       dataDir,
+      version: app.getVersion(),
       // Connector settings such as keys are locked with the system's own
       // protection (Keychain, Windows data protection, the Linux keyring).
       ...(safeStorage.isEncryptionAvailable()

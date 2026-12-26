@@ -189,8 +189,22 @@ export default function Models({ info, models, engine, failures, refresh, clearF
           <ModelRow key={model.id} model={model} info={info} engine={engine} failure={failures[model.id]} refresh={refresh} clearFailure={clearFailure} />
         ))}
       </ul>
+      <Versions version={info.version} />
       <Storage platform={info.platform} />
     </main>
+  );
+}
+
+function Versions({ version }) {
+  return (
+    <section className="storage" aria-labelledby="versions-title">
+      <h2 id="versions-title">New versions</h2>
+      <p>
+        {version && <>This is version <span className="num">{version}</span>. </>}
+        Once a day the app asks our server for the newest version number. Nothing about you or your chats is sent.
+        Our server sees your internet address, as any website does.
+      </p>
+    </section>
   );
 }
 

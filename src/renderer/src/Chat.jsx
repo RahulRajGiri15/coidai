@@ -357,7 +357,7 @@ export default function Chat({ chatId, engine, models, slow, onChatEvent, refres
               </button>
             )}
           </form>
-          <p className="composer__hint">{web ? "Web search is on: your search words and the pages it opens go to the web." : "Web search is off. Only connectors you turned on can reach the internet."} Answers can be wrong.</p>
+          <p className="composer__hint">{web ? "Web search is on: your search words and the pages it opens go to the web." : "Web search is off. In a chat, only connectors you turned on can reach the internet."} Answers can be wrong.</p>
         </div>
       </div>
     </main>

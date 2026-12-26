@@ -28,6 +28,7 @@ export default function App() {
   const [chats, setChats] = useState(null);
   const [failures, setFailures] = useState({});
   const [loadError, setLoadError] = useState(null);
+  const [update, setUpdate] = useState(null); // { page, newer }
   const [drawer, setDrawer] = useState(false);
   const [hidCardNote, setHidCardNote] = useState(() => localStorage.getItem(HIDDEN_NOTE)); // the note the user has put away
   const listeners = useRef(new Set());
@@ -38,6 +39,8 @@ export default function App() {
 
   const load = useCallback(async () => {
     setLoadError(null);
+    // Asked apart from the rest: the app never waits for it and says nothing when it fails.
+    call("updates.check").then(setUpdate, () => {});
     try {
       const [system, list, status, settings, saved] = await Promise.all([
         call("system.info"),
@@ -127,6 +130,10 @@ export default function App() {
 
   const active = models?.find((model) => model.id === engine.modelId);
   const slow = info?.cardNote && info.cardNote !== hidCardNote ? { hide: () => { localStorage.setItem(HIDDEN_NOTE, info.cardNote); setHidCardNote(info.cardNote); } } : null;
+  const hideUpdate = () => {
+    setUpdate((now) => ({ ...now, newer: null }));
+    call("updates.hide", { version: update.newer }).catch(() => {});
+  };
   const onModels = route.screen === "models";
   const onCode = route.screen === "code";
   const onConnectors = route.screen === "connectors";
@@ -154,6 +161,14 @@ export default function App() {
           <span className="engine__state">{ENGINE_LABEL[engine.state] || engine.state}</span>
         </a>
       </header>
+
+      {update?.newer && (
+        <div className="update" role="status">
+          <span>New version {update.newer} is ready.</span>
+          <a className="btn btn--quiet btn--small" href={update.page} target="_blank" rel="noreferrer">Download</a>
+          <button type="button" className="btn btn--quiet btn--small" aria-label={`Hide the notice about version ${update.newer}`} onClick={hideUpdate}>Hide</button>
+        </div>
+      )}
 
       {loadError ? (
         <main className="center" role="alert">

@@ -12,7 +12,9 @@ h2 { font-size: var(--text-title); font-weight: 500; letter-spacing: -0.01em; }
 .lead { color: var(--color-muted); }
 
 /* ---------- shell ---------- */
-.app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--bar-h) minmax(0, 1fr); block-size: 100%; }
+.app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--bar-h) auto minmax(0, 1fr); block-size: 100%; }
+/* The line about a new version takes the middle row only while it is shown. */
+.app > :last-child { grid-row: 3; }
 .bar { display: flex; align-items: center; gap: var(--space-md); padding-inline: var(--space-md); border-block-end: 1px solid var(--color-rule); background: var(--color-paper); min-inline-size: 0; }
 .wordmark { font-family: var(--font-display); font-weight: 500; font-size: var(--text-md); letter-spacing: -0.02em; text-decoration: none; white-space: nowrap; padding-block: var(--space-xs); }
 .modes { display: flex; align-items: center; gap: var(--space-2xs); margin-inline-start: var(--space-sm); font-size: var(--text-sm); }
@@ -27,6 +29,8 @@ h2 { font-size: var(--text-title); font-weight: 500; letter-spacing: -0.01em; }
 .engine[data-state="ready"] .engine__state { color: var(--color-success); }
 .engine[data-state="error"] .engine__state { color: var(--color-error); }
 .bar .bar__menu { display: none; }
+.update { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs) var(--space-xs); padding: var(--space-xs) var(--space-md); border-block-end: 1px solid var(--color-rule); background: var(--color-paper-2); font-size: var(--text-sm); }
+.update > span { flex: 1 1 11rem; min-inline-size: 0; }
 
 .work { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); min-block-size: 0; position: relative; }
 .side { display: flex; flex-direction: column; min-block-size: 0; border-inline-end: 1px solid var(--color-rule); background: var(--color-paper-2); }

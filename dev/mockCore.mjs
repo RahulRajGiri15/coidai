@@ -5,6 +5,7 @@ import { LIBRARY } from "../src/core/connectorLibrary.mjs";
 import { MODELS, MIN_RAM_GB, MIN_RAM_LABEL_GB, recommendModel, describeFit } from "../src/core/catalog.mjs";
 import { titleFrom } from "../src/core/chats.mjs";
 import { cardNote } from "../src/core/runner.mjs";
+import { DOWNLOAD_PAGE } from "../src/core/updates.mjs";
 
 const HARDWARE = {
   laptop: { platform: "win32", arch: "x64", ramGb: 15.4, cpu: "AMD Ryzen 7 4800H", cores: 16, gpu: { name: "NVIDIA GeForce RTX 3050 Laptop GPU", vendor: "nvidia", vramGb: 4, driver: "566.07", cuda: 12, usable: true }, freeDiskGb: 92 },
@@ -90,12 +91,13 @@ export function createMockCore() {
     };
   }
 
-  function reset(name = "fresh") {
+  function reset(name = "fresh", newer = null) {
     timers.forEach(clearTimeout);
     timers.clear();
     const ready = name === "ready" || name === "old-driver" || name === "engine-error" || name === "busy" || name.startsWith("code");
     state = {
       name,
+      newer,
       hardware: HARDWARE[{ small: "small", tiny: "tiny", unsupported: "old", big: "big", "old-driver": "oldDriver" }[name] || "laptop"],
       installed: new Set(ready ? ["qwen3.5-9b", "qwen3.5-4b"] : []),
       downloads: new Map(),
@@ -144,12 +146,13 @@ export function createMockCore() {
     });
 
   const methods = {
-    "mock.scenario": ({ name }) => {
-      reset(name);
+    // Any scenario can also show that a version is ready: { name: "ready", newer: "0.2.0" }
+    "mock.scenario": ({ name, newer }) => {
+      reset(name, newer);
       emit({ type: "mock.reset" });
       return { name };
     },
-    "system.info": () => ({ ...state.hardware, supported: state.hardware.ramGb >= MIN_RAM_GB, minRamGb: MIN_RAM_LABEL_GB, recommended: recommendModel(state.hardware)?.id || null, cardNote: state.hardware.gpu?.usable === false ? cardNote(state.hardware) : null }),
+    "system.info": () => ({ ...state.hardware, version: "0.1.0", supported: state.hardware.ramGb >= MIN_RAM_GB, minRamGb: MIN_RAM_LABEL_GB, recommended: recommendModel(state.hardware)?.id || null, cardNote: state.hardware.gpu?.usable === false ? cardNote(state.hardware) : null }),
     "data.usage": () => ({ modelBytes: MODELS.filter((m) => state.installed?.has?.(m.id)).reduce((sum, m) => sum + m.sizeBytes, 0) || 3_030_000_000, runnerBytes: 660_000_000, chats: 3, folder: "C:/Users/sam/AppData/Roaming/COID AI" }),
     "data.clear": ({ confirm } = {}) => {
       if (confirm !== "remove everything") throw new Error("Nothing was removed.");
@@ -160,6 +163,8 @@ export function createMockCore() {
       if (typeof web === "boolean") state.settings.web = web;
       return state.settings;
     },
+    "updates.check": () => ({ page: DOWNLOAD_PAGE, newer: state.newer }),
+    "updates.hide": () => ({ page: DOWNLOAD_PAGE, newer: (state.newer = null) }),
     "models.list": models,
     "models.download": ({ id }) => {
       const model = MODELS.find((m) => m.id === id);
