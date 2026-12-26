@@ -1,7 +1,7 @@
 {
   "name": "coid-ai",
   "productName": "COID AI",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A private AI assistant that runs on your own computer, with no usage limits.",
   "private": true,
   "type": "module",
