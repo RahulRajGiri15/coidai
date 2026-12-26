@@ -1,9 +1,10 @@
 // The connector library: well-known connectors a user can add with one click.
 //
-// Every online address here was checked on 2026-12-12: it answers as an MCP
-// server, and where it asks for a sign-in, it lets any app register for one.
-// Services that only let approved apps sign in (GitHub, Slack, Google's Gmail
-// and Drive, Asana, Box, HubSpot) are left out, because adding them would fail.
+// Every online address here answers as an MCP server, and the service's own
+// documentation lets any app sign in (an open registration address alone is no
+// proof of that). Services that only let approved or separately registered
+// apps sign in (GitHub, Slack, Google's Gmail and Drive, Asana, Box, HubSpot,
+// Figma, Canva, Dropbox, Vercel) are left out, because adding them would fail.
 // "signIn" entries open the service's own login page in the browser.
 
 const online = (id, name, about, url, signIn = true) => ({ id, name, about, kind: "url", url, signIn, group: "online" });
@@ -13,17 +14,13 @@ export const LIBRARY = [
   online("notion", "Notion", "Search, read and write your Notion pages.", "https://mcp.notion.com/mcp"),
   online("linear", "Linear", "Find, create and update issues and projects.", "https://mcp.linear.app/mcp"),
   online("atlassian", "Jira and Confluence", "Work with Jira issues and Confluence pages.", "https://mcp.atlassian.com/v1/mcp"),
-  online("canva", "Canva", "Find and create Canva designs.", "https://mcp.canva.com/mcp"),
-  online("figma", "Figma", "Read designs and their details from Figma.", "https://mcp.figma.com/mcp"),
   online("airtable", "Airtable", "Read and change records in your bases.", "https://mcp.airtable.com/mcp"),
-  online("monday", "monday.com", "Work with boards, items and updates.", "https://mcp.monday.com/mcp"),
+  online("monday", "monday.com", "Work with boards and items. An admin may need to approve it.", "https://mcp.monday.com/mcp"),
   online("clickup", "ClickUp", "Find and manage tasks and docs.", "https://mcp.clickup.com/mcp"),
-  online("dropbox", "Dropbox", "Search and read your Dropbox files.", "https://mcp.dropbox.com/mcp"),
   online("intercom", "Intercom", "Look up customer conversations and contacts.", "https://mcp.intercom.com/mcp"),
   online("stripe", "Stripe", "Look up payments, customers and Stripe docs.", "https://mcp.stripe.com"),
   online("paypal", "PayPal", "Look up invoices, payments and orders.", "https://mcp.paypal.com/mcp"),
   online("sentry", "Sentry", "Look into errors and issues in your apps.", "https://mcp.sentry.dev/mcp"),
-  online("vercel", "Vercel", "See projects, deployments and their logs.", "https://mcp.vercel.com"),
   online("supabase", "Supabase", "Manage Supabase projects and databases.", "https://mcp.supabase.com/mcp"),
   online("webflow", "Webflow", "Manage Webflow sites and their content.", "https://mcp.webflow.com/mcp"),
   online("context7", "Context7", "Up-to-date documentation for code libraries.", "https://mcp.context7.com/mcp", false),

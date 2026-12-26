@@ -19,7 +19,7 @@ The installer is not signed yet, so Windows may show a "Windows protected your P
 ## What it can do
 
 - **Chat.** Ask anything. It can search the web by itself when a fact may have changed, and then shows the pages it used.
-- **Connectors.** Link it to services such as Notion, Linear or Figma, or add your own by pasting an address. It asks before using one.
+- **Connectors.** Link it to services such as Notion or Linear, or add your own by pasting an address. It asks before using one.
 - **Coding.** Pick one folder and it can read and edit the files there and run commands. It asks before every command and before deleting a file, and file edits can be undone.
 - **Your data.** Chats and models live on your computer. Uninstalling removes the app and everything it downloaded.
 

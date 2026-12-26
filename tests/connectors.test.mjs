@@ -298,6 +298,10 @@ test("library: entries are well formed, and one is added with a click", async ()
     if (entry.kind === "url") assert.equal(new URL(entry.url).protocol, "https:", entry.id);
     else assert.ok(entry.program && Array.isArray(entry.args), entry.id);
   }
+  // These services only let apps they have approved sign in, so adding them here could never work.
+  for (const id of ["figma", "canva", "dropbox", "vercel", "github", "slack", "asana", "box", "hubspot"]) {
+    assert.ok(!LIBRARY.some((e) => e.id === id || (e.url && new URL(e.url).hostname.split(".").includes(id))), id);
+  }
   const dir = await tmp();
   const server = await startOldServer();
   const picked = [];

@@ -4,8 +4,8 @@
 // here shows its first letter instead.
 
 import {
-  siNotion, siLinear, siAtlassian, siFigma, siAirtable, siClickup, siDropbox, siIntercom, siStripe, siPaypal,
-  siSentry, siVercel, siSupabase, siWebflow, siHuggingface, siCloudflare, siModelcontextprotocol,
+  siNotion, siLinear, siAtlassian, siAirtable, siClickup, siIntercom, siStripe, siPaypal,
+  siSentry, siSupabase, siWebflow, siHuggingface, siCloudflare, siModelcontextprotocol,
 } from "simple-icons";
 
 const one = (icon) => ({ parts: [{ d: icon.path, fill: `#${icon.hex}` }], light: lightness(icon.hex) > 0.6 });
@@ -20,15 +20,12 @@ export const LOGOS = {
   notion: one(siNotion),
   linear: one(siLinear),
   atlassian: one(siAtlassian),
-  figma: one(siFigma),
   airtable: one(siAirtable),
   clickup: one(siClickup),
-  dropbox: one(siDropbox),
   intercom: one(siIntercom),
   stripe: one(siStripe),
   paypal: one(siPaypal),
   sentry: one(siSentry),
-  vercel: one(siVercel),
   supabase: one(siSupabase),
   webflow: one(siWebflow),
   huggingface: one(siHuggingface),
